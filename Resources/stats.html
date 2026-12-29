@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Internet stats</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f6f7f6; --card: #ffffff; --line: #e7e7e7; --axis: #c2c2c2;
+  --ink: #191919; --muted: #666666;
+  --brand: #0c7a59; --brand-ink: #ffffff; --brand-wash: #e4f3ee;
+  --series: #257de0; --good: #0aac23; --bad: #dc3c3d; --none: #dcdcdc;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1110; --card: #191919; --line: #303030; --axis: #474747;
+    --ink: #efefef; --muted: #9c9c9c;
+    --brand: #2fbf93; --brand-ink: #0b1a15; --brand-wash: #17332a;
+    --series: #338ced; --none: #3a3a3a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 -apple-system, system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; display: grid; gap: 16px; }
+h1, h2, p { margin: 0; }
+h1 { font: 700 24px/1.25 ui-rounded, -apple-system, system-ui, sans-serif; }
+h2 { font-size: 15px; font-weight: 650; }
+.muted { color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; min-width: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+#status { display: flex; align-items: center; gap: 16px; }
+#badge { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--muted); color: #fff; }
+#badge svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#badge[data-state=up] { background: #0c7a59; }
+#badge[data-state=down] { background: var(--bad); }
+button { font: inherit; font-weight: 600; cursor: pointer; border: 0; border-radius: 999px; padding: 9px 18px; background: var(--brand); color: var(--brand-ink); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+#ranges { display: flex; gap: 4px; }
+#ranges button { background: transparent; color: var(--muted); padding: 6px 14px; }
+#ranges button[aria-pressed=true] { background: var(--brand-wash); color: var(--brand); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.value { font: 700 26px/1.2 ui-rounded, -apple-system, system-ui, sans-serif; margin-top: 4px; }
+.value small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.speeds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 16px 0 8px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.chart { position: relative; margin-top: 14px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.empty { color: var(--muted); padding: 24px 0; text-align: center; }
+#tip { position: fixed; z-index: 2; pointer-events: none; background: var(--card); border: 1px solid var(--axis); border-radius: 10px; padding: 7px 11px; font-size: 12px; max-width: 260px; box-shadow: 0 4px 16px #0003; }
+#tip b { display: block; font-size: 14px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; }
+th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+#lost { background: var(--card); border: 1px solid var(--bad); border-radius: 12px; padding: 12px 16px; }
+.error { color: var(--bad); }
+@media (max-width: 520px) { .value { font-size: 21px; } .speeds { gap: 8px; } }
+</style>
+</head>
+<body>
+<main>
+  <div id="lost" role="alert" hidden>Can't reach Internet Notifier, so this page has stopped updating. Open the app, then choose <b>View stats</b> again.</div>
+
+  <section class="card row">
+    <div id="status">
+      <div id="badge" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/><path id="slash" d="M3 3l18 18" hidden/></svg></div>
+      <div role="status"><h1 id="title">Loading…</h1><p class="muted" id="detail"></p></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div><h2>Speed</h2><p class="muted" id="speed-note"></p></div>
+      <button id="test">Run speed test</button>
+    </div>
+    <div class="speeds">
+      <div><div class="muted">Download</div><div class="value" id="down"></div></div>
+      <div><div class="muted">Upload</div><div class="value" id="up"></div></div>
+      <div><div class="muted">Ping</div><div class="value" id="ping"></div></div>
+    </div>
+    <p class="muted">Each test uses up to about 40 MB of data. Tests run only when you press the button.</p>
+  </section>
+
+  <div id="ranges" role="group" aria-label="Time range">
+    <button data-range="24h">24 hours</button><button data-range="7d">7 days</button><button data-range="30d">30 days</button>
+  </div>
+
+  <div class="tiles">
+    <div class="card"><div class="muted">Uptime</div><div class="value" id="uptime"></div></div>
+    <div class="card"><div class="muted">Interruptions</div><div class="value" id="count"></div></div>
+    <div class="card"><div class="muted">Total downtime</div><div class="value" id="downtime"></div></div>
+    <div class="card"><div class="muted">Average response</div><div class="value" id="response"></div></div>
+  </div>
+
+  <section class="card">
+    <div class="row"><h2>Connection timeline</h2>
+      <div class="legend"><span><i style="background:var(--good)"></i>Online</span><span><i style="background:var(--bad)"></i>Offline</span><span><i style="background:var(--none)"></i>Not checked</span></div>
+    </div>
+    <div class="chart" id="timeline"></div>
+    <p class="muted" style="font-size:12px;margin-top:8px">"Not checked" means the Mac was asleep, alerts were off, or the app wasn't running.</p>
+  </section>
+
+  <section class="card">
+    <h2 id="bars-title"></h2>
+    <div class="chart" id="bars"></div>
+    <details><summary>Show as table</summary><div class="scroll" id="bars-table"></div></details>
+  </section>
+
+  <section class="card">
+    <h2>Response time</h2><p class="muted">How long a small web request takes, in milliseconds. Lower is better.</p>
+    <div class="chart" id="line"></div>
+    <details><summary>Show as table</summary><div class="scroll" id="line-table"></div></details>
+  </section>
+
+  <section class="card"><h2>Interruptions</h2><div class="scroll" id="outages"></div></section>
+  <section class="card"><h2>Speed tests</h2><div class="scroll" id="tests"></div></section>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const now = () => Date.now() / 1000;
+let range = "24h", history = null, revision = null, historyAt = 0, status = null, lostConnection = false;
+
+// ---- Formatting
+const fmt = (t, o) => new Date(t * 1000).toLocaleString([], o);
+const clock = t => fmt(t, { hour: "numeric", minute: "2-digit" });
+const day = t => fmt(t, { day: "numeric", month: "short" });
+const stamp = t => day(t) + ", " + clock(t);
+function duration(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s + " sec";
+  if (s < 3600) return Math.floor(s / 60) + " min" + (s % 60 ? " " + s % 60 + " sec" : "");
+  if (s < 86400) return Math.floor(s / 3600) + " hr " + Math.floor(s % 3600 / 60) + " min";
+  return Math.floor(s / 86400) + " d " + Math.floor(s % 86400 / 3600) + " hr";
+}
+const mbps = v => v >= 100 ? v.toFixed(0) : v.toFixed(1);
+
+// ---- Small DOM helpers. Text always goes in as text, never as HTML.
+function el(name, attrs = {}, ...kids) {
+  const e = document.createElement(name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  e.append(...kids);
+  return e;
+}
+function svg(name, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function table(target, head, rows, empty) {
+  if (!rows.length) return target.replaceChildren(el("div", { class: "empty" }, empty));
+  target.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, ...head.map(h => el("th", { scope: "col" }, h)))),
+    el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c)))))));
+}
+function value(id, number, unit) { $(id).replaceChildren(number, ...(unit ? [" ", el("small", {}, unit)] : [])); }
+function tip(event, strong, label) {
+  const t = $("tip");
+  t.replaceChildren(el("b", {}, strong), label);
+  t.hidden = false;
+  const w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(8, Math.min(event.clientX + 14, innerWidth - w - 8)) + "px";
+  t.style.top = (event.clientY - h - 12 < 8 ? event.clientY + 16 : event.clientY - h - 12) + "px";
+}
+const hideTip = () => { $("tip").hidden = true; };
+
+// ---- Data for the chosen range
+function buckets() {
+  const list = [], d = new Date();
+  if (range === "24h") {
+    d.setMinutes(0, 0, 0);
+    const start = d.getTime() / 1000 - 23 * 3600;
+    for (let i = 0; i < 24; i++) list.push([start + i * 3600, start + (i + 1) * 3600]);
+  } else {
+    d.setHours(0, 0, 0, 0);
+    const n = range === "7d" ? 7 : 30;
+    // Step by calendar day, so clock changes don't shift the columns.
+    for (let i = n - 1; i >= 0; i--) {
+      const a = new Date(d), b = new Date(d);
+      a.setDate(d.getDate() - i); b.setDate(d.getDate() - i + 1);
+      list.push([a / 1000, b / 1000]);
+    }
+  }
+  return list;
+}
+const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
+const endOf = o => o.end ?? now();
+
+function render() {
+  if (!history) return;
+  hideTip();
+  const bins = buckets(), from = bins[0][0], to = now();
+  const outages = history.outages.filter(o => endOf(o) > from);
+  const spans = history.monitored.filter(s => s.end > from);
+  const downtime = (a, b) => outages.reduce((sum, o) => sum + overlap(o.start, endOf(o), a, b), 0);
+
+  // Uptime counts only the time the app was checking.
+  let watched = 0, watchedDown = 0;
+  for (const s of spans) {
+    const a = Math.max(s.start, from);
+    watched += s.end - a;
+    for (const o of outages) watchedDown += overlap(o.start, endOf(o), a, s.end);
+  }
+  // Round down, so 100% always means no downtime at all.
+  if (watched > 0) value("uptime", String(Math.floor((1 - watchedDown / watched) * 10000) / 100), "%"); else value("uptime", "–");
+  value("count", String(outages.length));
+  value("downtime", duration(downtime(from, to)));
+  const points = history.responses.filter(r => r.time >= from);
+  const total = points.reduce((n, r) => n + r.count, 0);
+  if (total) value("response", String(Math.round(points.reduce((n, r) => n + r.ms * r.count, 0) / total)), "ms"); else value("response", "–");
+
+  timeline(from, to, spans, outages);
+  bars(bins.map(([a, b]) => ({ a, b, seconds: downtime(a, b), count: outages.filter(o => overlap(o.start, endOf(o), a, b) > 0).length })));
+  line(from, to, points);
+
+  table($("outages"), ["Started", "Ended", "Lasted", "Cause"], outages.slice().reverse().map(o => [
+    stamp(o.start),
+    o.end == null ? "Still down" : o.recovered ? stamp(o.end) : "Unknown (checks stopped)",
+    (o.end != null && !o.recovered ? "At least " : "") + duration(endOf(o) - o.start),
+    o.hadNetwork ? "Network connected, no internet" : "Not connected to a network",
+  ]), "No interruptions in this period.");
+  table($("tests"), ["Time", "Download", "Upload", "Ping"], history.speeds.filter(s => s.time >= from).reverse().map(s =>
+    [stamp(s.time), mbps(s.down) + " Mbps", mbps(s.up) + " Mbps", Math.round(s.ping) + " ms"]), "No speed tests in this period.");
+}
+
+// ---- Charts
+const timeTick = t => range === "24h" ? fmt(t, { hour: "numeric" }) : day(t);
+
+// Labels sit on whole hours or midnights, with "Now" at the right edge.
+function timeAxis(s, W, y, x) {
+  const starts = buckets().map(b => b[0]), every = Math.ceil(starts.length / (W < 480 ? 3 : 6));
+  starts.forEach((t, i) => {
+    if (i % every === 0 && x(t) < W - 70) s.append(svg("text", { x: x(t), y, "text-anchor": i ? "middle" : "start" }, timeTick(t)));
+  });
+  s.append(svg("text", { x: W, y, "text-anchor": "end" }, "Now"));
+}
+
+function timeline(from, to, spans, outages) {
+  const box = $("timeline"), W = box.clientWidth, H = 32, x = t => (t - from) / (to - from) * W;
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H + 20}`, height: H + 20, role: "img", "aria-label": "When the internet was online, offline, or not checked" });
+  const block = (a, b, color, min) => {
+    const left = Math.max(0, x(a)), width = Math.max(min, Math.min(W, x(b)) - left);
+    s.append(svg("rect", { x: Math.min(left, W - width), y: 0, width, height: H, fill: color }));
+  };
+  block(from, to, "var(--none)", 0);
+  spans.forEach(p => block(p.start, p.end, "var(--good)", 1));
+  outages.forEach(o => block(o.start, endOf(o), "var(--bad)", 2));
+  timeAxis(s, W, H + 16, x);
+  s.addEventListener("pointermove", e => {
+    const r = s.getBoundingClientRect(), t = from + (e.clientX - r.left) / r.width * (to - from), slack = (to - from) / W * 3;
+    const o = outages.find(o => t >= o.start - slack && t <= endOf(o) + slack);
+    if (o) tip(e, "Offline for " + duration(endOf(o) - o.start), "From " + stamp(o.start));
+    else tip(e, spans.some(p => t >= p.start - slack && t <= p.end + slack) ? "Online" : "Not checked", stamp(t));
+  });
+  s.addEventListener("pointerleave", hideTip);
+  box.replaceChildren(s);
+}
+
+function scale(max) { // clean axis steps
+  const raw = max / 3, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw);
+  return { step, top: Math.ceil(max / step - 1e-9) * step };
+}
+function frame(box, label, max, unit) {
+  const W = box.clientWidth, H = 180, L = 52, B = 22, T = 10, { step, top } = scale(max);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": label });
+  const y = v => H - B - v / top * (H - B - T);
+  for (let i = 0; i * step <= top + step / 1e6; i++) {
+    const v = +(i * step).toPrecision(6);
+    s.append(svg("line", { x1: L, x2: W, y1: y(v), y2: y(v), stroke: i ? "var(--line)" : "var(--axis)" }));
+    s.append(svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v + " " + unit));
+  }
+  return { s, W, H, L, B, T, y };
+}
+
+function bars(bins) {
+  const hourly = range === "24h", name = b => hourly ? `${stamp(b.a)} – ${clock(b.b)}` : day(b.a);
+  $("bars-title").textContent = hourly ? "Downtime per hour" : "Downtime per day";
+  table($("bars-table"), [hourly ? "Hour" : "Day", "Downtime", "Interruptions"], bins.filter(b => b.count).reverse().map(b => [name(b), duration(b.seconds), String(b.count)]), "No downtime in this period.");
+  const box = $("bars"), most = Math.max(...bins.map(b => b.seconds));
+  if (!most) return box.replaceChildren(el("div", { class: "empty" }, "No downtime in this period."));
+  const [per, unit] = most < 60 ? [1, "sec"] : most < 3 * 3600 ? [60, "min"] : [3600, "hr"];
+  const { s, W, H, L, B, T, y } = frame(box, $("bars-title").textContent, most / per, unit);
+  const slot = (W - L) / bins.length, width = Math.min(24, Math.max(2, slot - 2)), every = Math.ceil(bins.length / (W < 480 ? 4 : 8));
+  bins.forEach((b, i) => {
+    const left = L + slot * i + (slot - width) / 2, base = H - B;
+    if (b.seconds) {
+      const top = Math.min(y(b.seconds / per), base - 2), r = Math.min(4, width / 2, base - top);
+      s.append(svg("path", { fill: "var(--bad)", d: `M${left} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${base}z` }));
+    }
+    if (i % every === 0) s.append(svg("text", { x: L + slot * (i + .5), y: H - 5, "text-anchor": "middle" }, timeTick(b.a)));
+    const hit = svg("rect", { x: L + slot * i, y: T, width: slot, height: base - T, fill: "transparent" });
+    hit.addEventListener("pointermove", e => tip(e, b.seconds ? duration(b.seconds) : "No downtime", name(b) + (b.count ? ` · ${b.count} interruption${b.count > 1 ? "s" : ""}` : "")));
+    hit.addEventListener("pointerleave", hideTip);
+    s.append(hit);
+  });
+  box.replaceChildren(s);
+}
+
+function line(from, to, raw) {
+  // Wider ranges use wider averages: 5 minutes, 1 hour, 6 hours.
+  const size = { "24h": 300, "7d": 3600, "30d": 21600 }[range], groups = new Map();
+  for (const r of raw) {
+    const key = Math.floor(r.time / size) * size, g = groups.get(key) ?? { t: key, sum: 0, n: 0 };
+    g.sum += r.ms * r.count; g.n += r.count;
+    groups.set(key, g);
+  }
+  const pts = [...groups.values()].map(g => ({ t: Math.max(from, g.t), ms: g.sum / g.n })).sort((a, b) => a.t - b.t);
+  table($("line-table"), ["From", "Average response"], pts.slice().reverse().map(p => [stamp(p.t), Math.round(p.ms) + " ms"]), "Nothing recorded yet.");
+  const box = $("line");
+  if (!pts.length) return box.replaceChildren(el("div", { class: "empty" }, "Nothing recorded yet. This fills in while alerts are on."));
+  const { s, W, H, L, B, T, y } = frame(box, "Response time in milliseconds", Math.max(...pts.map(p => p.ms)), "ms");
+  const x = t => L + (t - from) / (to - from) * (W - L - 6);
+  // Break the line where nothing was recorded, instead of drawing across the gap.
+  const runs = [];
+  pts.forEach((p, i) => { if (!i || p.t - pts[i - 1].t > size * 2) runs.push([]); runs.at(-1).push(p); });
+  for (const run of runs) {
+    if (run.length === 1) s.append(svg("circle", { cx: x(run[0].t), cy: y(run[0].ms), r: 2.5, fill: "var(--series)" }));
+    else s.append(svg("path", { fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", d: "M" + run.map(p => `${x(p.t).toFixed(1)} ${y(p.ms).toFixed(1)}`).join("L") }));
+  }
+  timeAxis(s, W, H - 5, x);
+  const hair = svg("line", { y1: T, y2: H - B, stroke: "var(--axis)", visibility: "hidden" });
+  const dot = svg("circle", { r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2, visibility: "hidden" });
+  const hit = svg("rect", { x: L, y: 0, width: Math.max(0, W - L), height: H - B, fill: "transparent" });
+  const show = v => [hair, dot].forEach(e => e.setAttribute("visibility", v));
+  hit.addEventListener("pointermove", e => {
+    const r = s.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * W;
+    const p = pts.reduce((a, b) => Math.abs(x(b.t) - at) < Math.abs(x(a.t) - at) ? b : a);
+    hair.setAttribute("x1", x(p.t)); hair.setAttribute("x2", x(p.t));
+    dot.setAttribute("cx", x(p.t)); dot.setAttribute("cy", y(p.ms));
+    show("visible");
+    tip(e, Math.round(p.ms) + " ms", stamp(p.t));
+  });
+  hit.addEventListener("pointerleave", () => { show("hidden"); hideTip(); });
+  s.append(hair, dot, hit);
+  box.replaceChildren(s);
+}
+
+// ---- Live status
+function renderStatus() {
+  const state = status.state, via = status.network ? "Connected with " + status.network + "." : "";
+  $("badge").dataset.state = state;
+  $("slash").toggleAttribute("hidden", state !== "down");
+  $("title").textContent = { up: "You're online", down: "You're offline", off: "Alerts are off", checking: "Checking your internet…" }[state];
+  $("detail").textContent = {
+    up: [via, status.responseMs != null ? "Responding in " + Math.round(status.responseMs) + " ms." : ""].join(" ").trim(),
+    down: "Down for " + duration(now() - (status.since ?? now())) + ". " + (status.network ? via : "Not connected to a network."),
+    off: "Nothing is being recorded. Turn on Internet alerts in the app to start again.",
+    checking: "This only takes a moment.",
+  }[state];
+  document.title = $("title").textContent + " · Internet stats";
+
+  const running = status.speedPhase !== "idle", last = history?.speeds.at(-1);
+  $("test").disabled = running || state === "down" || lostConnection;
+  $("test").textContent = { idle: "Run speed test", ping: "Measuring ping…", download: "Testing download…", upload: "Testing upload…" }[status.speedPhase];
+  $("speed-note").className = status.speedError && !running ? "error" : "muted";
+  $("speed-note").textContent = running ? "This takes up to about 20 seconds." : status.speedError ? "The test didn't finish. " + status.speedError : last ? "Last tested " + stamp(last.time) : "Not tested yet";
+  value("down", last ? mbps(last.down) : "–", last && "Mbps");
+  value("up", last ? mbps(last.up) : "–", last && "Mbps");
+  value("ping", last ? String(Math.round(last.ping)) : "–", last && "ms");
+}
+
+const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error(r.status); return r.json(); };
+let timer;
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    status = await get("/api/status");
+    lostConnection = false;
+    if (!history || revision !== status.revision || now() - historyAt > 60) {
+      history = await get("/api/history");
+      revision = status.revision;
+      historyAt = now();
+      render();
+    }
+  } catch { lostConnection = true; }
+  $("lost").hidden = !lostConnection;
+  if (status) renderStatus();
+  timer = setTimeout(refresh, status && status.speedPhase !== "idle" ? 1000 : 5000);
+}
+
+$("test").addEventListener("click", async () => {
+  $("test").disabled = true;
+  try { await fetch("/api/speedtest", { method: "POST", headers: { "X-Internet-Notifier": "1" } }); } catch {}
+  refresh();
+});
+function choose(r) {
+  range = r;
+  document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", b.dataset.range === r));
+  render();
+}
+$("ranges").addEventListener("click", e => { if (e.target.dataset.range) choose(e.target.dataset.range); });
+let resizing;
+addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(render, 100); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+choose("24h");
+refresh();
+</script>
+</body>
+</html>

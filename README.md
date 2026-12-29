@@ -33,16 +33,39 @@ When macOS asks, click **Allow** so the app can send notifications.
 
 ## Usage
 
-The app has no Dock icon or window. Look for the Wi-Fi icon in the menu bar; it gets a slash through it while the internet is down.
+The app lives in the menu bar and has no Dock icon. Its icon shows the current state:
 
-Click the icon for:
+- Globe: the internet is up
+- Globe with a slash: the internet is down
+- Pause: alerts are off
+- Three dots: checking
 
-| Menu item | What it does |
+Click the icon to open the panel:
+
+| In the panel | What it does |
 |---|---|
-| Status line | Shows whether the internet is up, or since when it has been down |
-| Send Test Notification | Checks that notifications reach you |
-| Open at Login | Starts the app when you log in (off by default) |
-| Quit Internet Notifier | Stops the app |
+| Status | Shows whether you're online, or since when you've been offline |
+| Internet alerts | Turns alerts on or off |
+| Open at login | Starts the app when you log in (off by default) |
+| View stats | Opens the stats page in your browser |
+| Send test alert | Checks that notifications reach you |
+| Quit | Stops the app |
+
+While alerts are off, the app makes no network checks and sends no internet alerts. It remembers your choice the next time it starts.
+
+The panel also opens as a window the first time you run the app, and whenever you open the app again from Finder or Spotlight while it is running.
+
+## Stats page
+
+Choose **View stats** in the panel. The page opens in your browser and updates itself while the app is running. It shows:
+
+- **Status**: whether you're online now, how you're connected, and the current response time
+- **Speed**: download, upload and ping. Press **Run speed test** to measure them. Each test uses up to about 40 MB of data, and tests never run on their own.
+- **Interruptions**: uptime, total downtime, a timeline, and a list of every outage with its length and likely cause
+
+You can switch between the last 24 hours, 7 days and 30 days. Uptime counts only the time the app was checking, so time spent asleep or switched off is left out.
+
+The page is served from your own Mac at `127.0.0.1`, and other devices can't open it.
 
 ## How it works
 
@@ -52,7 +75,9 @@ Click the icon for:
 - While the internet is down, it checks every 5 seconds.
 - After the Mac wakes from sleep, it waits 10 seconds for Wi-Fi to reconnect.
 
-Those requests are the only network traffic. The app has no analytics and stores no history.
+Besides those checks, the app uses the network only when you run a speed test, which uses Cloudflare's public server (`speed.cloudflare.com`). The app has no analytics.
+
+History stays on your Mac, in `~/Library/Application Support/Internet Notifier/history.json`. Anything older than 90 days is deleted.
 
 ## Troubleshooting
 
@@ -70,19 +95,26 @@ In another terminal:
 open ~/Applications/"Internet Notifier.app" --args -probeURL http://127.0.0.1:8000
 ```
 
-Stop the server to simulate an outage, and start it again to simulate recovery. Quit and reopen the app afterwards to return to normal checks.
+Stop the server to simulate an outage, and start it again to simulate recovery. Quit and reopen the app afterwards to return to normal checks. Simulated outages are saved in a separate `history-test.json`, so they don't affect your stats.
 
 ## Development
 
 `./build.sh` runs the tests and then builds `build/Internet Notifier.app`.
 
 - `Sources/ConnectionTracker.swift`: decides when to report down or up
-- `Sources/main.swift`: network checks, notifications and menu
-- `Tests/main.swift`: tests for the tracker
+- `Sources/AppDelegate.swift`: network checks, notifications, menu bar icon and window
+- `Sources/PanelView.swift`: design of the panel
+- `Sources/Icons.swift`: the slashed globe
+- `Sources/History.swift`: records outages, response times and speed tests
+- `Sources/SpeedTest.swift`: measures speed
+- `Sources/StatsServer.swift`: serves the stats page to this Mac
+- `Resources/stats.html`: the stats page
+- `Sources/main.swift`: starts the app
+- `Tests/main.swift`: tests for the tracker and history
 
 ## Uninstall
 
-Turn off **Open at Login** if you enabled it, quit the app, and delete it from `~/Applications`.
+Turn off **Open at login** if you enabled it, quit the app, and delete it from `~/Applications`. To remove your history too, delete the `~/Library/Application Support/Internet Notifier` folder.
 
 ## License
 

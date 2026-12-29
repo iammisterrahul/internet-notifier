@@ -33,4 +33,36 @@ check(c.record(online: false, at: t(500)) == nil, "sleep clears a half-counted o
 check(describe(duration: 42) == "42 sec", "seconds")
 check(describe(duration: 65) == "1 min 5 sec", "minutes")
 check(describe(duration: 7500) == "2 hr 5 min", "hours")
+// History. Uses recent times, because saving drops anything older than 90 days.
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notifier-tests-\(UUID().uuidString)")
+let file = folder.appendingPathComponent("history.json")
+let h0 = (Date().timeIntervalSince1970 / 300).rounded(.down) * 300 - 6000
+func h(_ s: Double) -> Date { Date(timeIntervalSince1970: h0 + s) }
+
+var store = HistoryStore(file: file)
+store.recordCheck(at: h(0), responseMs: 20)
+store.recordCheck(at: h(10), responseMs: 40)
+check(store.data.monitored == [.init(start: h0, end: h0 + 10)], "close checks join into one span")
+check(store.data.responses == [.init(time: h0, ms: 30, count: 2)], "response times are averaged")
+store.recordCheck(at: h(400), responseMs: nil)
+check(store.data.monitored.count == 2, "a long gap starts a new span")
+store.pause()
+store.recordCheck(at: h(410), responseMs: nil)
+check(store.data.monitored.count == 3, "sleep starts a new span")
+store.outageBegan(at: h(410), hadNetwork: true)
+store.outageEnded(at: h(470))
+check(store.data.outages == [.init(start: h0 + 410, end: h0 + 470, recovered: true, hadNetwork: true)], "outage is recorded")
+store.outageBegan(at: h(500), hadNetwork: false)
+store.recordCheck(at: h(560), responseMs: nil)
+store.recordCheck(at: h(620), responseMs: nil)
+store.recordSpeed(.init(time: h0 + 620, down: 50, up: 10, ping: 12)) // saves
+let reopened = HistoryStore(file: file)
+check(reopened.data.speeds == store.data.speeds && reopened.data.monitored == store.data.monitored, "history survives a restart")
+check(reopened.data.outages.last == .init(start: h0 + 500, end: h0 + 620, recovered: false, hadNetwork: false), "quitting closes an open outage at the last check")
+reopened.recordSpeed(.init(time: h0 - 91 * 86400, down: 1, up: 1, ping: 1))
+check(reopened.data.speeds.count == 1, "old history is dropped")
+try! Data("not json".utf8).write(to: file)
+check(HistoryStore(file: file).data == History() && FileManager.default.fileExists(atPath: file.path + ".unreadable"), "an unreadable file is set aside")
+try? FileManager.default.removeItem(at: folder)
+
 exit(failed == 0 ? 0 : 1)
