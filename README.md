@@ -83,3 +83,7 @@ Stop the server to simulate an outage, and start it again to simulate recovery. 
 ## Uninstall
 
 Turn off **Open at Login** if you enabled it, quit the app, and delete it from `~/Applications`.
+
+## License
+
+[MIT](LICENSE)
