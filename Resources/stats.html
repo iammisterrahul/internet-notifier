@@ -386,6 +386,8 @@ async function refresh() {
   } catch { lostConnection = true; }
   $("lost").hidden = !lostConnection;
   if (status) renderStatus();
+  // Nobody is looking at a hidden tab; it refreshes when shown again.
+  if (document.hidden) return;
   timer = setTimeout(refresh, status && status.speedPhase !== "idle" ? 1000 : 5000);
 }
 

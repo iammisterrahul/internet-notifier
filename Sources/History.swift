@@ -6,7 +6,7 @@ struct History: Codable, Equatable {
     struct Span: Codable, Equatable { var start, end: Double }
     /// `end` is nil while the outage is ongoing. `recovered` is false if checking stopped before the internet returned.
     struct Outage: Codable, Equatable { var start: Double; var end: Double?; var recovered: Bool; var hadNetwork: Bool }
-    /// Average response time over five minutes.
+    /// Average response time over five minutes, or over an hour once it is two days old.
     struct Response: Codable, Equatable { var time, ms: Double; var count: Int }
     struct Speed: Codable, Equatable { var time, down, up, ping: Double }
 
@@ -27,7 +27,8 @@ final class HistoryStore {
     private var lastSave = 0.0
 
     static let keepDays = 90.0
-    private let maxGap = 60.0
+    private let maxGap = CheckSchedule.longest * 2 // allows for a late timer and a slow answer
+    private let saveEvery = 600.0 // outages and speed tests are saved at once
     private let bucket = 300.0
 
     init(file: URL) {
@@ -62,7 +63,7 @@ final class HistoryStore {
                 data.responses.append(.init(time: start, ms: ms, count: 1))
             }
         }
-        if t - lastSave >= 60 { save(now: t) }
+        if t - lastSave >= saveEvery { save(now: t) }
     }
 
     func outageBegan(at date: Date, hadNetwork: Bool) {
@@ -100,6 +101,22 @@ final class HistoryStore {
         data.outages[data.outages.count - 1].end = max(last.start, data.monitored.last?.end ?? last.start)
     }
 
+    /// Merges older five-minute averages into hourly ones, which keeps the file small.
+    static func condensed(_ responses: [History.Response], before cutoff: Double) -> [History.Response] {
+        var result: [History.Response] = []
+        for r in responses {
+            let hour = (r.time / 3600).rounded(.down) * 3600
+            if hour + 3600 <= cutoff, let last = result.last, last.time >= hour {
+                let total = last.count + r.count
+                let ms = (last.ms * Double(last.count) + r.ms * Double(r.count)) / Double(total)
+                result[result.count - 1] = .init(time: last.time, ms: ms, count: total)
+            } else {
+                result.append(r)
+            }
+        }
+        return result
+    }
+
     private func changed() {
         revision += 1
         save(now: Date().timeIntervalSince1970)
@@ -112,6 +129,7 @@ final class HistoryStore {
         data.outages.removeAll { ($0.end ?? now) < oldest }
         data.responses.removeAll { $0.time < oldest }
         data.speeds.removeAll { $0.time < oldest }
+        data.responses = Self.condensed(data.responses, before: now - 2 * 86400)
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(data).write(to: file, options: .atomic)

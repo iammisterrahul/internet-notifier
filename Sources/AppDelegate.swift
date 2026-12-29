@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.ps
 import Network
 import ServiceManagement
 import SwiftUI
@@ -10,6 +11,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var hasNetwork = true
     private var timer: Timer?
     private var checkID = 0
+    private var nextProbe = 0
+    private var probesRunning = 0
     private var asleep = false
     private var isOn = UserDefaults.standard.object(forKey: "alertsOn") as? Bool ?? true
     private var networkName: String?
@@ -32,10 +35,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         return URLSession(configuration: c)
     }()
 
-    /// Online if any of these answers. HTTPS means a Wi-Fi login page can't pass as the internet.
-    /// For testing, launch with: --args -probeURL http://127.0.0.1:8000
+    /// Online if either of these answers. The second is asked only if the first is slow or fails. HTTPS means a Wi-Fi login page can't pass as the internet.
+    /// For testing, launch with: --args -probeURL http://127.0.0.1:8000 (separate several with commas)
     private let probes: [URL] = {
-        if let s = UserDefaults.standard.string(forKey: "probeURL"), let u = URL(string: s) { return [u] }
+        if let s = UserDefaults.standard.string(forKey: "probeURL") { return s.split(separator: ",").compactMap { URL(string: String($0)) } }
         return ["https://captive.apple.com/hotspot-detect.html", "https://www.gstatic.com/generate_204"]
             .map { URL(string: $0)! }
     }()
@@ -104,7 +107,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         guard isOn, !asleep else { return }
         timer?.invalidate()
         let t = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.check() }
-        t.tolerance = seconds * 0.1
+        t.tolerance = seconds * 0.2 // lets macOS group this with other wake-ups
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -113,17 +116,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         checkID += 1
         let id = checkID
         guard hasNetwork else { return finish(id, online: false, responseMs: nil) }
-        let started = Date()
-        var remaining = probes.count
-        for url in probes {
-            session.dataTask(with: url) { _, response, _ in
-                let ok = (response as? HTTPURLResponse).map { $0.statusCode < 400 } ?? false
-                let ms = Date().timeIntervalSince(started) * 1000
-                DispatchQueue.main.async {
-                    remaining -= 1
-                    if ok || remaining == 0 { self.finish(id, online: ok, responseMs: ok ? ms : nil) }
-                }
-            }.resume()
+        nextProbe = 0
+        probesRunning = 0
+        askNextProbe(id)
+    }
+
+    private func askNextProbe(_ id: Int) {
+        guard id == checkID, nextProbe < probes.count else { return }
+        let url = probes[nextProbe], started = Date()
+        nextProbe += 1
+        probesRunning += 1
+        session.dataTask(with: url) { _, response, _ in
+            let ok = (response as? HTTPURLResponse).map { $0.statusCode < 400 } ?? false
+            let ms = Date().timeIntervalSince(started) * 1000
+            DispatchQueue.main.async {
+                guard id == self.checkID else { return } // already answered
+                self.probesRunning -= 1
+                if ok { return self.finish(id, online: true, responseMs: ms) }
+                self.askNextProbe(id)
+                if self.probesRunning == 0 { self.finish(id, online: false, responseMs: nil) }
+            }
+        }.resume()
+        if nextProbe < probes.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.askNextProbe(id) }
         }
     }
 
@@ -146,8 +161,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         case nil: break
         }
         updateStatus()
-        // Confirm a first failure quickly, watch closely while down, relax while up.
-        schedule(after: online ? 10 : (tracker.state == .down ? 5 : 3))
+        schedule(after: CheckSchedule.delay(state: tracker.state, lastCheckFailed: !online, hasNetwork: hasNetwork,
+                                            downFor: tracker.downSince.map { now.timeIntervalSince($0) } ?? 0, power: powerSource))
+    }
+
+    private var powerSource: PowerSource {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .lowPower }
+        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?
+        return source == kIOPSBatteryPowerValue ? .battery : .plugged
     }
 
     @objc private func willSleep() {
@@ -234,14 +256,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     private func updateStatus() {
         let symbol: String? // nil: the slashed globe
+        let status: PanelModel.Status
         switch (isOn, tracker.state) {
-        case (false, _): (symbol, model.status) = ("pause.circle", .off)
-        case (true, .unknown): (symbol, model.status) = ("ellipsis.circle", .checking)
-        case (true, .up): (symbol, model.status) = ("globe", .up)
+        case (false, _): (symbol, status) = ("pause.circle", .off)
+        case (true, .unknown): (symbol, status) = ("ellipsis.circle", .checking)
+        case (true, .up): (symbol, status) = ("globe", .up)
         case (true, .down):
             let since = DateFormatter.localizedString(from: tracker.downSince ?? Date(), dateStyle: .none, timeStyle: .short)
-            (symbol, model.status) = (nil, .down(since: since))
+            (symbol, status) = (nil, .down(since: since))
         }
+        // Most checks change nothing, so skip redrawing the icon and panel.
+        if statusItem.button?.image != nil, status == model.status, isOn == model.isOn { return }
+        model.status = status
         model.isOn = isOn
         let label = "Internet Notifier: \(model.status.title)"
         let icon = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }

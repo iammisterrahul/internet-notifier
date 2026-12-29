@@ -36,7 +36,7 @@ check(describe(duration: 7500) == "2 hr 5 min", "hours")
 // History. Uses recent times, because saving drops anything older than 90 days.
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notifier-tests-\(UUID().uuidString)")
 let file = folder.appendingPathComponent("history.json")
-let h0 = (Date().timeIntervalSince1970 / 300).rounded(.down) * 300 - 6000
+let h0 = (Date().timeIntervalSince1970 / 300).rounded(.down) * 300 - 6000 // starts a five-minute block
 func h(_ s: Double) -> Date { Date(timeIntervalSince1970: h0 + s) }
 
 var store = HistoryStore(file: file)
@@ -64,5 +64,24 @@ check(reopened.data.speeds.count == 1, "old history is dropped")
 try! Data("not json".utf8).write(to: file)
 check(HistoryStore(file: file).data == History() && FileManager.default.fileExists(atPath: file.path + ".unreadable"), "an unreadable file is set aside")
 try? FileManager.default.removeItem(at: folder)
+
+var slow = HistoryStore(file: file)
+slow.recordCheck(at: h(0), responseMs: nil)
+slow.recordCheck(at: h(80), responseMs: nil)
+check(slow.data.monitored.count == 1, "the slowest schedule still counts as continuous")
+try? FileManager.default.removeItem(at: folder)
+
+let old: [History.Response] = [.init(time: 0, ms: 10, count: 1), .init(time: 300, ms: 40, count: 2), .init(time: 3600, ms: 5, count: 1), .init(time: 7200, ms: 1, count: 1), .init(time: 7500, ms: 2, count: 1)]
+let small = HistoryStore.condensed(old, before: 7200)
+check(small == [.init(time: 0, ms: 30, count: 3), old[2], old[3], old[4]], "old averages merge by hour, recent ones stay")
+check(HistoryStore.condensed(small, before: 7200) == small, "merging again changes nothing")
+
+func wait(_ state: ConnectionTracker.State, failed: Bool = false, network: Bool = true, down: Double = 0, _ power: PowerSource) -> Double {
+    CheckSchedule.delay(state: state, lastCheckFailed: failed, hasNetwork: network, downFor: down, power: power)
+}
+check([wait(.up, .plugged), wait(.up, .battery), wait(.up, .lowPower)] == [10, 20, 30], "checks less often on battery")
+check(wait(.up, failed: true, .lowPower) == 3, "a failure is confirmed quickly on any power")
+check([wait(.down, failed: true, down: 10, .battery), wait(.down, failed: true, down: 300, .battery)] == [5, 15], "long outages are checked less often")
+check(wait(.down, failed: true, network: false, .plugged) == 60, "no network means waiting for macOS")
 
 exit(failed == 0 ? 0 : 1)

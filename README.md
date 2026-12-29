@@ -69,10 +69,18 @@ The page is served from your own Mac at `127.0.0.1`, and other devices can't ope
 
 ## How it works
 
-- Every 10 seconds the app makes an HTTPS request to Apple (`captive.apple.com`) and Google (`www.gstatic.com`). If either answers, you are online.
-- It also checks right away when macOS reports a network change.
-- It alerts after two failed checks in a row, so short blips are ignored. An alert usually arrives within 10 to 20 seconds.
-- While the internet is down, it checks every 5 seconds.
+The app makes a small HTTPS request to Apple (`captive.apple.com`). If that is slow or fails, it also asks Google (`www.gstatic.com`). If either answers, you are online. To save battery, it checks less often when your Mac isn't plugged in:
+
+| Power | Time between checks |
+|---|---|
+| Plugged in | 10 seconds |
+| On battery | 20 seconds |
+| Low Power Mode | 30 seconds |
+
+- It also checks right away when macOS reports a network change, such as Wi-Fi dropping.
+- It alerts after two failed checks in a row, so short blips are ignored. An alert usually arrives within 20 seconds when plugged in, or about 45 seconds in Low Power Mode.
+- While the internet is down, it checks every 5 seconds for two minutes, then every 15 seconds.
+- With no network at all, it waits for macOS to report one instead of retrying.
 - After the Mac wakes from sleep, it waits 10 seconds for Wi-Fi to reconnect.
 
 Besides those checks, the app uses the network only when you run a speed test, which uses Cloudflare's public server (`speed.cloudflare.com`). The app has no analytics.
@@ -109,8 +117,9 @@ Stop the server to simulate an outage, and start it again to simulate recovery. 
 - `Sources/SpeedTest.swift`: measures speed
 - `Sources/StatsServer.swift`: serves the stats page to this Mac
 - `Resources/stats.html`: the stats page
+- `Sources/CheckSchedule.swift`: decides how often to check
 - `Sources/main.swift`: starts the app
-- `Tests/main.swift`: tests for the tracker and history
+- `Tests/main.swift`: tests for the tracker, history and schedule
 
 ## Uninstall
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 final class PanelModel: ObservableObject {
-    enum Status { case off, checking, up, down(since: String) }
+    enum Status: Equatable { case off, checking, up, down(since: String) }
 
     @Published var status = Status.checking
     @Published var isOn = true
